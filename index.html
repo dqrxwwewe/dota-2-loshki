@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mini Dota 3D</title>
+<style>
+body { margin:0; overflow:hidden; background:#000; }
+#ui { position:absolute; top:10px; left:10px; color:white; font-family:Arial; font-size:20px; z-index:10; }
+#goldUI { position:absolute; top:40px; left:10px; color:#ffd700; font-family:Arial; font-size:22px; z-index:10; }
+#shopBtn { position:absolute; top:10px; right:10px; padding:10px 20px; background:#333; color:white; border:2px solid #555; cursor:pointer; z-index:10;}
+#shop { position:absolute; right:10px; top:60px; width:160px; background:#222; border:2px solid #555; padding:10px; display:none; color:white; z-index:10;}
+#deathScreen { position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); display:none; color:white; text-align:center; padding-top:150px; font-size:32px; z-index:20;}
+#minimap { position:absolute; top:10px; right:200px; width:150px; height:150px; background:rgba(50,50,50,0.8); z-index:10; }
+</style>
+</head>
+<body>
+
+<div id="ui">HP: <span id="hp">100</span></div>
+<div id="goldUI">Gold: 0</div>
+<button id="shopBtn">Shop</button>
+
+<div id="shop">
+<h3>Магазин</h3>
+<button onclick="buyDamage()" style="width:140px;height:30px;">+Damage (50g)</button>
+</div>
+
+<div id="deathScreen">
+<div>Ты погиб</div>
+<div id="finalScore"></div><br>
+<button onclick="location.reload()" style="width:180px;height:40px;font-size:20px;">Заново</button>
+</div>
+
+<div id="minimap"></div>
+
+<audio id="bg" loop autoplay>
+    <source src="assets/audio/bg-music.mp3" type="audio/mpeg">
+</audio>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+
+// --------------------------
+// СЦЕНА
+// --------------------------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x444444);
+
+// Камера
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+camera.position.set(0,30,30);
+camera.lookAt(0,0,0);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// Свет
+const dirLight = new THREE.DirectionalLight(0xffffff,1.2);
+dirLight.position.set(50,50,50);
+scene.add(dirLight);
+scene.add(new THREE.AmbientLight(0xffffff,0.7));
+
+// --------------------------
+// ЗЕМЛЯ С ТЕКСТУРОЙ
+// --------------------------
+const groundTex = new THREE.TextureLoader().load("assets/textures/ground.jpg");
+groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
+groundTex.repeat.set(20,20);
+
+const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(200,200),
+    new THREE.MeshStandardMaterial({map: groundTex})
+);
+ground.rotation.x = -Math.PI/2;
+scene.add(ground);
+
+// --------------------------
+// ГЕРОЙ С ТЕКСТУРОЙ
+// --------------------------
+const heroTex = new THREE.TextureLoader().load("assets/textures/hero.png");
+const hero = new THREE.Mesh(
+    new THREE.BoxGeometry(5,5,5),
+    new THREE.MeshStandardMaterial({map: heroTex})
+);
+hero.position.set(0,2.5,0);
+scene.add(hero);
+
+let hp = 100, damage = 25, gold = 0;
+let alive = true;
+
+// --------------------------
+// ДЕРЕВЬЯ
+// --------------------------
+const trees = [];
+for(let i=0;i<12;i++){
+    const tree = new THREE.Mesh(
+        new THREE.BoxGeometry(2,8,2),
+        new THREE.MeshStandardMaterial({color:0x228833})
+    );
+    tree.position.set((Math.random()-0.5)*150,4,(Math.random()-0.5)*150);
+    scene.add(tree);
+    trees.push(tree);
+}
+
+// --------------------------
+// ВРАГИ С ТЕКСТУРОЙ
+// --------------------------
+const enemyTex = new THREE.TextureLoader().load("assets/textures/enemy.png");
+const enemies = [];
+function spawnEnemy(){
+    const e = new THREE.Mesh(
+        new THREE.BoxGeometry(4,4,4),
+        new THREE.MeshStandardMaterial({map: enemyTex})
+    );
+    e.position.set((Math.random()-0.5)*100,2,(Math.random()-0.5)*100);
+    e.hp = 50;
+    e.speed = 0.05; // медленнее
+    e.alive = true;
+    scene.add(e);
+    enemies.push(e);
+}
+for(let i=0;i<5;i++) spawnEnemy();
+
+// --------------------------
+// УПРАВЛЕНИЕ
+// --------------------------
+const keys = {};
+window.addEventListener('keydown', e=>keys[e.key.toLowerCase()]=true);
+window.addEventListener('keyup', e=>keys[e.key.toLowerCase()]=false);
+
+// --------------------------
+// АТАКА ЛКМ
+// --------------------------
+document.addEventListener('mousedown', ()=>{
+    enemies.forEach(e=>{
+        if(!e.alive) return;
+        if(hero.position.distanceTo(e.position)<8){ // дальность увеличена
+            e.hp -= damage;
+            e.material.color.set(0xffff00); // анимация удара
+            setTimeout(()=>{ if(e.alive) e.material.map ? e.material.map.needsUpdate=true : e.material.color.set(0xff0000); },100);
+            if(e.hp<=0){
+                e.alive=false;
+                scene.remove(e);
+                gold+=20;
+                document.getElementById("goldUI").innerText="Gold: "+gold;
+                spawnEnemy();
+            }
+        }
+    });
+});
+
+// --------------------------
+// МАГАЗИН
+// --------------------------
+document.getElementById("shopBtn").onclick = ()=>{
+    const shop=document.getElementById("shop");
+    shop.style.display = (shop.style.display==='none')?'block':'none';
+};
+function buyDamage(){
+    if(gold>=50){
+        gold-=50;
+        damage+=10;
+        document.getElementById("goldUI").innerText="Gold: "+gold;
+    }
+}
+
+// --------------------------
+// СМЕРТЬ
+// --------------------------
+function heroDead(){
+    alive=false;
+    document.getElementById("deathScreen").style.display="block";
+    document.getElementById("finalScore").textContent="Золото: "+gold;
+}
+
+// --------------------------
+// ИГРОВОЙ ЦИКЛ
+// --------------------------
+function update(){
+    if(!alive) return;
+    let speed = 0.4;
+    if(keys['w']) hero.position.z -= speed;
+    if(keys['s']) hero.position.z += speed;
+    if(keys['a']) hero.position.x -= speed;
+    if(keys['d']) hero.position.x += speed;
+
+    // Камера за героем
+    camera.position.x = hero.position.x + 20;
+    camera.position.z = hero.position.z + 20;
+    camera.position.y = hero.position.y + 20;
+    camera.lookAt(hero.position);
+
+    // враги идут на героя
+    enemies.forEach(e=>{
+        if(!e.alive) return;
+        const dir = hero.position.clone().sub(e.position).normalize();
+        e.position.add(dir.multiplyScalar(e.speed));
+        if(e.position.distanceTo(hero.position)<4){
+            hp -= 0.2;
+            document.getElementById("hp").innerText = Math.floor(hp);
+            if(hp<=0) heroDead();
+        }
+    });
+
+    // Миникарта
+    const minimap=document.getElementById("minimap");
+    minimap.innerHTML="";
+    const scale=1.2;
+    enemies.forEach(e=>{
+        if(!e.alive) return;
+        const dot=document.createElement("div");
+        dot.style.width="4px";
+        dot.style.height="4px";
+        dot.style.background="red";
+        dot.style.position="absolute";
+        dot.style.left=(75 + e.position.x/scale)+"px";
+        dot.style.top=(75 + e.position.z/scale)+"px";
+        minimap.appendChild(dot);
+    });
+    const heroDot=document.createElement("div");
+    heroDot.style.width="6px";
+    heroDot.style.height="6px";
+    heroDot.style.background="blue";
+    heroDot.style.position="absolute";
+    heroDot.style.left=(75 + hero.position.x/scale)+"px";
+    heroDot.style.top=(75 + hero.position.z/scale)+"px";
+    minimap.appendChild(heroDot);
+}
+
+// --------------------------
+// РЕНДЕР
+// --------------------------
+function animate(){
+    requestAnimationFrame(animate);
+    update();
+    renderer.render(scene,camera);
+}
+animate();
+
+</script>
+</body>
+</html>
